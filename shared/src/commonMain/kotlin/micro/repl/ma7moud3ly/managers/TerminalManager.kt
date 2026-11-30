@@ -7,7 +7,11 @@
 
 package micro.repl.ma7moud3ly.managers
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.koin.core.annotation.Single
 import micro.repl.ma7moud3ly.model.MicroDevice
 import micro.repl.ma7moud3ly.model.MicroScript
@@ -29,6 +33,8 @@ class TerminalManager(
      */
     private val replManager: ReplManager
 ) {
+    /** Lives as long as the app, for work that outlasts the screen that started it. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
      * Terminates the execution of the currently running code on the board.
@@ -39,6 +45,14 @@ class TerminalManager(
     suspend fun terminateExecution() {
         AppLog.v(TAG, "terminateExecution")
         replManager.writeCommand(CommandsManager.TERMINATE)
+    }
+
+    /**
+     * Runs [terminateExecution] in the manager's own scope, so it completes even when
+     * the caller is being destroyed.
+     */
+    fun terminateInBackground() {
+        scope.launch { terminateExecution() }
     }
 
     /**
