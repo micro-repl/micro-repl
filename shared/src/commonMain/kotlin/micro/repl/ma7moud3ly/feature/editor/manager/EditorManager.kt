@@ -162,14 +162,14 @@ class EditorManager(
             saveExisting() -> when (action) {
                 // A plain save just reports back; nothing is pending afterward.
                 EditorAction.SaveScript -> {
-                    save()
-                    pendingAction = null
-                    _commands.trySend(EditorCommand.Saved)
+                    if (save()) {
+                        pendingAction = null
+                        _commands.trySend(EditorCommand.Saved)
+                    } else onSaveFailed()
                 }
                 // Running always uses the latest text, so save first instead of asking.
                 EditorAction.RunScript -> {
-                    save()
-                    finishPendingAction()
+                    if (save()) finishPendingAction() else onSaveFailed()
                 }
                 // Closing or starting a new script can discard work, so ask.
                 else -> _commands.trySend(EditorCommand.RequestSave)
@@ -191,12 +191,17 @@ class EditorManager(
     ////// Save prompt
 
     suspend fun onSaveConfirmed() {
-        save()
-        finishPendingAction()
+        if (save()) finishPendingAction() else onSaveFailed()
     }
 
     fun onSaveDismissed() {
         finishPendingAction()
+    }
+
+    /** Drops the pending action, so the editor stays open on the unsaved text. */
+    private fun onSaveFailed() {
+        pendingAction = null
+        _commands.trySend(EditorCommand.SaveFailed)
     }
 
     /** Persists settings, then turns the pending action into a command. */
@@ -292,23 +297,27 @@ class EditorManager(
      * Saves the current script locally or to the MicroPython board.
      *
      * Both paths suspend: the managers move the actual IO off the caller's thread.
+     *
+     * @return false if the board failed to write the script.
      */
-    private suspend fun save() {
+    private suspend fun save(): Boolean {
         if (script.isLocal) {
             // the scripts folder first, then the platform's own save dialog for a
             // file that came from outside it
             if (localFilesManager.write(script.path, codeState.code)) {
                 session.markSaved()
             } else {
-                val saved = scriptManager.save(session.asMicroScript) ?: return
+                val saved = scriptManager.save(session.asMicroScript) ?: return true
                 // the dialog decides the location, so the session follows it there
                 session.moveTo(saved.path, saved.name)
                 session.markSaved()
             }
         } else {
-            remoteFilesManager.write(path = script.path, content = codeState.code)
-            session.markSaved()
+            val content = codeState.code
+            if (remoteFilesManager.write(path = script.path, content = content).not()) return false
+            session.markSaved(content)
         }
+        return true
     }
 
     /** Cheap enough to stay synchronous: the platform write itself is async. */

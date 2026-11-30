@@ -19,6 +19,9 @@ sealed interface EditorCommand {
     /** A plain save finished; nothing is pending. */
     data object Saved : EditorCommand
 
+    /** The board didn't take the script; whatever was pending is dropped. */
+    data object SaveFailed : EditorCommand
+
     /** Show the file picker and load what is chosen. */
     data object RequestOpen : EditorCommand
 }

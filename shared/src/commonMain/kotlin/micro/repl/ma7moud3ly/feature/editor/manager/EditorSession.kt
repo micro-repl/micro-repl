@@ -55,9 +55,9 @@ class EditorSession(
             editorMode = script.editorMode
         )
 
-    /** Records a successful save, which clears [isDirty]. */
-    fun markSaved() {
-        savedContent = codeState.code
+    /** Records [content] as saved, which clears [isDirty] unless the buffer moved on. */
+    fun markSaved(content: String = codeState.code) {
+        savedContent = content
     }
 
     /** Points the session at a new path, for "save as". */
