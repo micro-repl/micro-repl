@@ -62,6 +62,10 @@ class EditorManager(
     var isOpen by mutableStateOf(false)
         private set
 
+    /** Whether the script is being written to the board. */
+    var isSaving by mutableStateOf(false)
+        private set
+
     /** The configuration for the editor, restored from [storageManager]. */
     lateinit var settings: EditorSettings
         private set
@@ -149,9 +153,10 @@ class EditorManager(
      * Entry point for every toolbar action and the back gesture.
      *
      * Decides whether the action can go straight through, needs a silent save first,
-     * or needs to ask.
+     * or needs to ask. While a save is running, only closing is accepted.
      */
     suspend fun onAction(action: EditorAction) {
+        if (isSaving && action != EditorAction.CloseScript) return
         // "save as" always asks where, and leaves nothing pending
         if (action == EditorAction.SaveScriptAs) {
             if (saveToFile()) _commands.trySend(EditorCommand.Saved)
@@ -163,7 +168,8 @@ class EditorManager(
                 // A plain save just reports back; nothing is pending afterward.
                 EditorAction.SaveScript -> {
                     if (save()) {
-                        pendingAction = null
+                        // a close asked for meanwhile stays pending
+                        if (pendingAction == action) pendingAction = null
                         _commands.trySend(EditorCommand.Saved)
                     } else onSaveFailed()
                 }
@@ -314,7 +320,13 @@ class EditorManager(
             }
         } else {
             val content = codeState.code
-            if (remoteFilesManager.write(path = script.path, content = content).not()) return false
+            isSaving = true
+            val saved = try {
+                remoteFilesManager.write(path = script.path, content = content)
+            } finally {
+                isSaving = false
+            }
+            if (saved.not()) return false
             session.markSaved(content)
         }
         return true
