@@ -28,8 +28,8 @@ class EditorSession(
     var script by mutableStateOf(initialScript)
         private set
 
-    /** Content as of the last successful save; the baseline for [isDirty]. */
-    var savedContent by mutableStateOf(initialScript.content)
+    /** Content as of opening or the last successful save; the baseline for [isDirty]. */
+    var savedContent by mutableStateOf(codeState.code)
         private set
 
     /**
@@ -75,7 +75,7 @@ class EditorSession(
         codeState.updateText(script.content)
         codeState.clearHistory()
         this.script = script
-        savedContent = script.content
+        savedContent = codeState.code
     }
 
     /** Empties the editor for a new, unnamed script, keeping the current mode. */
