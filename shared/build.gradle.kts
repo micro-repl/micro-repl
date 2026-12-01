@@ -15,9 +15,13 @@ val appPackage = libs.versions.project.packageName.get()
 val appVersionName = libs.versions.project.versionName.get()
 val appVersionCode = libs.versions.project.versionCode.get()
 
-/** True unless this looks like a release build - see [generateBuildInfo]. */
+/** True if this looks like a release build - see [generateBuildInfo]. */
 val isReleaseBuild = gradle.startParameter.taskNames.any {
-    it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+    it.contains("Release", ignoreCase = true) ||
+            it.contains("bundle", ignoreCase = true) ||
+            // the production web tasks have no "Release" in their names
+            it.contains("BrowserDistribution", ignoreCase = true) ||
+            it.contains("BrowserProduction", ignoreCase = true)
 }
 
 val generateBuildInfo = tasks.register<GenerateBuildInfo>("generateBuildInfo") {
