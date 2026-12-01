@@ -12,12 +12,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import micro.repl.ma7moud3ly.managers.CommandsManager
 import micro.repl.ma7moud3ly.managers.ReplManager
 import micro.repl.ma7moud3ly.managers.ScriptManager
@@ -132,12 +130,8 @@ class TerminalViewModel(
 
 
     override fun onCleared() {
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                clear()
-                terminate()
-            }
-        }
+        clear()
+        terminalManager.terminateInBackground()
     }
 
 }

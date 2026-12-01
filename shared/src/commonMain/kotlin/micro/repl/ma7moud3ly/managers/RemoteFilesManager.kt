@@ -10,6 +10,8 @@ package micro.repl.ma7moud3ly.managers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -51,7 +53,13 @@ class RemoteFilesManager(
 
         /** The size of bytes [writeBinary] sends to the board in one write. */
         private const val CHUNK_SIZE = 8 * 1024
+
+        /** The number of characters [write] sends to the board in one write. */
+        private const val TEXT_CHUNK_SIZE = 2 * 1024
     }
+
+    /** Keeps the chunks of one [write] from mixing with another's. */
+    private val writeMutex = Mutex()
 
 
     /**
@@ -133,15 +141,49 @@ class RemoteFilesManager(
     }
 
     /**
-     * Writes content to a file.
+     * Writes content to a file, a chunk at a time.
+     *
+     * The chunks go to a temporary file next to [path], which replaces it once complete.
      *
      * @param path The path to the file to write to.
      * @param content The content to write to the file.
+     * @return false if the board failed, such as by running out of memory or space.
      */
-    suspend fun write(path: String, content: String) {
-        val code = CommandsManager.writeFile(path, content)
+    suspend fun write(path: String, content: String): Boolean = writeMutex.withLock {
+        val temp = "$path.tmp"
+        // the first chunk creates the file, the rest are appended
+        var offset = 0
+        do {
+            val end = chunkEnd(content, offset)
+            val code = CommandsManager.writeFile(
+                temp, content.substring(offset, end), append = offset > 0
+            )
+            if (succeeds(code).not()) return@withLock false
+            offset = end
+        } while (offset < content.length)
+        succeeds(CommandsManager.replaceFile(src = temp, dst = path))
+    }
+
+    /**
+     * Where the chunk of [text] starting at [start] ends: after the last line that fits
+     * in [TEXT_CHUNK_SIZE]. A longer line is cut, but never after a quote, a backslash,
+     * half a line ending or half a surrogate pair.
+     */
+    private fun chunkEnd(text: String, start: Int): Int {
+        val limit = start + TEXT_CHUNK_SIZE
+        if (limit >= text.length) return text.length
+        val lineEnd = text.lastIndexOf('\n', limit - 1)
+        if (lineEnd >= start) return lineEnd + 1
+        var end = limit
+        while (end < text.length && (text[end - 1] in "'\\\r" || text[end - 1].isHighSurrogate())) end++
+        return end
+    }
+
+    /** Runs [code], which prints a number on success; a board that fails prints none. */
+    private suspend fun succeeds(code: String): Boolean {
         val result = replManager.writeInSilentMode(code)
         AppLog.i(TAG, "result $result")
+        return result.trim().toIntOrNull() != null
     }
 
     /**

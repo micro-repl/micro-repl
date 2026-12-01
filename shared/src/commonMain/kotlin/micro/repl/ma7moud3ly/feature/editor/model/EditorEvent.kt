@@ -11,6 +11,7 @@ sealed interface EditorEvent {
     data object Run : EditorEvent
     data object Undo : EditorEvent
     data object Redo : EditorEvent
+    data object Format : EditorEvent
     data object New : EditorEvent
     data object Open : EditorEvent
     data object Save : EditorEvent

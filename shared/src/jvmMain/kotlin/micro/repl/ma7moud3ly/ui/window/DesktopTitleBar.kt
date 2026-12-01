@@ -79,8 +79,13 @@ fun FrameWindowScope.DesktopTitleBar(
     onClose: () -> Unit
 ) {
     val isMaximized = state.placement == WindowPlacement.Maximized
-    val toggleMaximized = {
-        state.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
+    val toggleMaximized: () -> Unit = {
+        if (state.placement == WindowPlacement.Maximized) {
+            state.placement = WindowPlacement.Floating
+        } else {
+            window.fitMaximizedToWorkArea()
+            state.placement = WindowPlacement.Maximized
+        }
     }
     val minimize = { state.isMinimized = true }
 

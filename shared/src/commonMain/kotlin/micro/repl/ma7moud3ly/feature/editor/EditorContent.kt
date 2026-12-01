@@ -1,6 +1,7 @@
 package micro.repl.ma7moud3ly.feature.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import io.ma7moud3ly.nemo.NemoCodeEditor
 import micro.repl.ma7moud3ly.feature.editor.manager.EditorManager
 import micro.repl.ma7moud3ly.feature.editor.model.EditorEvent
+import micro.repl.ma7moud3ly.ui.components.ProgressView
 import micro.repl.ma7moud3ly.ui.theme.AppTheme
 import micro.repl.ma7moud3ly.ui.theme.AppThemes
 
@@ -73,15 +75,20 @@ fun EditorScreenContent(
             .editorShortcuts(editorManager, uiEvents)
     ) {
         EditorToolbar(editorManager = editorManager, uiEvents = uiEvents)
-        NemoCodeEditor(
-            state = editorManager.codeState,
-            settings = editorManager.settings,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .navigationBarsPadding()
                 .imePadding()
-        )
+        ) {
+            NemoCodeEditor(
+                state = editorManager.codeState,
+                settings = editorManager.settings,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (editorManager.isSaving) ProgressView()
+        }
     }
 }
 

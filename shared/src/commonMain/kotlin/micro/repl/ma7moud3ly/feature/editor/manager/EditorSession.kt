@@ -28,8 +28,8 @@ class EditorSession(
     var script by mutableStateOf(initialScript)
         private set
 
-    /** Content as of the last successful save; the baseline for [isDirty]. */
-    var savedContent by mutableStateOf(initialScript.content)
+    /** Content as of opening or the last successful save; the baseline for [isDirty]. */
+    var savedContent by mutableStateOf(codeState.code)
         private set
 
     /**
@@ -55,9 +55,9 @@ class EditorSession(
             editorMode = script.editorMode
         )
 
-    /** Records a successful save, which clears [isDirty]. */
-    fun markSaved() {
-        savedContent = codeState.code
+    /** Records [content] as saved, which clears [isDirty] unless the buffer moved on. */
+    fun markSaved(content: String = codeState.code) {
+        savedContent = content
     }
 
     /** Points the session at a new path, for "save as". */
@@ -75,7 +75,7 @@ class EditorSession(
         codeState.updateText(script.content)
         codeState.clearHistory()
         this.script = script
-        savedContent = script.content
+        savedContent = codeState.code
     }
 
     /** Empties the editor for a new, unnamed script, keeping the current mode. */

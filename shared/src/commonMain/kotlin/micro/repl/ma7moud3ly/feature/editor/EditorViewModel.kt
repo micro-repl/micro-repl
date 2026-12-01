@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import micro.repl.ma7moud3ly.feature.editor.manager.EditorManager
 import micro.repl.ma7moud3ly.feature.editor.model.EditorAction
 import micro.repl.ma7moud3ly.feature.editor.model.EditorCommand
+import micro.repl.ma7moud3ly.ui.components.asErrorMessage
 import micro.repl.ma7moud3ly.ui.components.asSuccessMessage
 import micro.repl.ma7moud3ly.ui.components.MessageToastState
 import micro.repl.ma7moud3ly.ui.components.MyDialogState
@@ -52,6 +53,7 @@ class EditorViewModel(
                 when (command) {
                     EditorCommand.RequestSave -> saveDialogState.show()
                     EditorCommand.Saved -> messageToastState.show("Saved...".asSuccessMessage)
+                    EditorCommand.SaveFailed -> messageToastState.show("Couldn't save to the board".asErrorMessage)
                     EditorCommand.RequestOpen -> editorManager.openScriptFile()
                     EditorCommand.Run, EditorCommand.Close -> _events.trySend(command)
                 }

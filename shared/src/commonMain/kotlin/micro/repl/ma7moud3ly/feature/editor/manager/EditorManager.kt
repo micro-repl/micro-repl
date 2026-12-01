@@ -12,6 +12,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.ma7moud3ly.nemo.managers.FormatManager
 import io.ma7moud3ly.nemo.model.CodeState
 import io.ma7moud3ly.nemo.model.EditorSettings
 import io.ma7moud3ly.nemo.model.EditorTheme
@@ -62,6 +63,10 @@ class EditorManager(
     var isOpen by mutableStateOf(false)
         private set
 
+    /** Whether the script is being written to the board. */
+    var isSaving by mutableStateOf(false)
+        private set
+
     /** The configuration for the editor, restored from [storageManager]. */
     lateinit var settings: EditorSettings
         private set
@@ -107,6 +112,9 @@ class EditorManager(
      */
     val canSave: Boolean get() = boardManager.isConnected || isLocal
 
+    /** Whether the format button is available: for Python and unnamed scripts. */
+    val canFormat: Boolean get() = isPython || script.exists.not()
+
     /** Whether there are edits that haven't been written back yet. */
     val isDirty: Boolean get() = session.isDirty
 
@@ -149,9 +157,10 @@ class EditorManager(
      * Entry point for every toolbar action and the back gesture.
      *
      * Decides whether the action can go straight through, needs a silent save first,
-     * or needs to ask.
+     * or needs to ask. While a save is running, only closing is accepted.
      */
     suspend fun onAction(action: EditorAction) {
+        if (isSaving && action != EditorAction.CloseScript) return
         // "save as" always asks where, and leaves nothing pending
         if (action == EditorAction.SaveScriptAs) {
             if (saveToFile()) _commands.trySend(EditorCommand.Saved)
@@ -162,14 +171,15 @@ class EditorManager(
             saveExisting() -> when (action) {
                 // A plain save just reports back; nothing is pending afterward.
                 EditorAction.SaveScript -> {
-                    save()
-                    pendingAction = null
-                    _commands.trySend(EditorCommand.Saved)
+                    if (save()) {
+                        // a close asked for meanwhile stays pending
+                        if (pendingAction == action) pendingAction = null
+                        _commands.trySend(EditorCommand.Saved)
+                    } else onSaveFailed()
                 }
                 // Running always uses the latest text, so save first instead of asking.
                 EditorAction.RunScript -> {
-                    save()
-                    finishPendingAction()
+                    if (save()) finishPendingAction() else onSaveFailed()
                 }
                 // Closing or starting a new script can discard work, so ask.
                 else -> _commands.trySend(EditorCommand.RequestSave)
@@ -191,12 +201,17 @@ class EditorManager(
     ////// Save prompt
 
     suspend fun onSaveConfirmed() {
-        save()
-        finishPendingAction()
+        if (save()) finishPendingAction() else onSaveFailed()
     }
 
     fun onSaveDismissed() {
         finishPendingAction()
+    }
+
+    /** Drops the pending action, so the editor stays open on the unsaved text. */
+    private fun onSaveFailed() {
+        pendingAction = null
+        _commands.trySend(EditorCommand.SaveFailed)
     }
 
     /** Persists settings, then turns the pending action into a command. */
@@ -231,6 +246,11 @@ class EditorManager(
 
     fun redo() {
         codeState.redo()
+    }
+
+    /** Formats the whole script as Python. It can be undone. */
+    fun format() {
+        FormatManager(codeState, settings).format()
     }
 
     fun toggleLines() {
@@ -292,23 +312,33 @@ class EditorManager(
      * Saves the current script locally or to the MicroPython board.
      *
      * Both paths suspend: the managers move the actual IO off the caller's thread.
+     *
+     * @return false if the board failed to write the script.
      */
-    private suspend fun save() {
+    private suspend fun save(): Boolean {
         if (script.isLocal) {
             // the scripts folder first, then the platform's own save dialog for a
             // file that came from outside it
             if (localFilesManager.write(script.path, codeState.code)) {
                 session.markSaved()
             } else {
-                val saved = scriptManager.save(session.asMicroScript) ?: return
+                val saved = scriptManager.save(session.asMicroScript) ?: return true
                 // the dialog decides the location, so the session follows it there
                 session.moveTo(saved.path, saved.name)
                 session.markSaved()
             }
         } else {
-            remoteFilesManager.write(path = script.path, content = codeState.code)
-            session.markSaved()
+            val content = codeState.code
+            isSaving = true
+            val saved = try {
+                remoteFilesManager.write(path = script.path, content = content)
+            } finally {
+                isSaving = false
+            }
+            if (saved.not()) return false
+            session.markSaved(content)
         }
+        return true
     }
 
     /** Cheap enough to stay synchronous: the platform write itself is async. */

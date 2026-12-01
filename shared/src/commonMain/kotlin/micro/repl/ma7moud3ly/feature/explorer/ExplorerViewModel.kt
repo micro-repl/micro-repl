@@ -106,6 +106,7 @@ class ExplorerViewModel(
 
     fun run(file: MicroFile) {
         viewModelScope.launch {
+            loading = true
             val script = MicroScript(
                 path = file.fullPath,
                 content = remoteFilesManager.read(file.fullPath),
@@ -113,11 +114,13 @@ class ExplorerViewModel(
             )
             scriptManager.open(script)
             _commands.trySend(ExplorerCommand.OpenTerminal)
+            loading = false
         }
     }
 
     fun edit(file: MicroFile) {
         viewModelScope.launch {
+            loading = true
             val script = MicroScript(
                 path = file.fullPath,
                 content = remoteFilesManager.read(file.fullPath),
@@ -125,6 +128,7 @@ class ExplorerViewModel(
             )
             scriptManager.open(script)
             _commands.trySend(ExplorerCommand.OpenEditor)
+            loading = false
         }
     }
 

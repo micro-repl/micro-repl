@@ -98,7 +98,8 @@ object CommandsManager {
     }
 
     /**
-     * Generates a MicroPython command to read the content of a file.
+     * Generates a MicroPython command to print the content of a file, piece by piece.
+     * Carriage returns are left out.
      *
      * @param path The path of the file to read.
      * @return The MicroPython command string.
@@ -106,16 +107,11 @@ object CommandsManager {
     fun readFile(path: String): String {
         return """
         with open('$path', encoding='utf-8') as f:
-            lines = f.readlines()
-            content = []
-            for line in lines:
-                if line.endswith("\r\n"):
-                    line=line[:-2]+'\n'
-                    content.append(line)
-                else:
-                    content.append(line)        
-            content = "".join(content)        
-            print(content)
+            while True:
+                s = f.read(512)
+                if not s:
+                    break
+                print(s.replace('\r', ''), end='')
     """.trimIndent()
     }
 
@@ -123,12 +119,33 @@ object CommandsManager {
      * Generates a MicroPython command to write content to a file.
      *
      * @param path The path of the file to write to.
-     * @param content The content to write to the file.
+     * @param content The text to write to the file.
+     * @param append Whether to add the text to the end of the file instead of replacing it.
      * @return The MicroPython command string.
      */
-    fun writeFile(path: String, content: String): String {
-        return "content = r'''$content'''\r\nf = open('$path','w',encoding='utf-8');" +
+    fun writeFile(path: String, content: String, append: Boolean = false): String {
+        val mode = if (append) "a" else "w"
+        return "content = r'''$content'''\r\nf = open('$path','$mode',encoding='utf-8');" +
                 "a = f.write(content);f.close();print(a)"
+    }
+
+    /**
+     * Generates a MicroPython command to move a file over another, which is replaced.
+     *
+     * @param src The path of the file to move.
+     * @param dst The path to move it to.
+     * @return The MicroPython command string.
+     */
+    fun replaceFile(src: String, dst: String): String {
+        return """
+        import os
+        try:
+            os.remove('$dst')
+        except OSError:
+            pass
+        os.rename('$src', '$dst')
+        print(0)
+    """.trimIndent()
     }
 
     /**
@@ -203,17 +220,20 @@ object CommandsManager {
 
 
     /**
-     * Checks if a silent execution has completed by searching for the
-     * `SILENT_EXECUTION_END` marker in the received data.
+     * Checks if a silent execution has completed.
      *
-     * This method is used to detect the end of a MicroPython command
-     * executed in silent mode.
+     * After `SILENT_EXECUTION_START` the board sends the output, then the error text,
+     * each ended by `SILENT_EXECUTION_END`. Anything before the start marker belongs
+     * to an earlier execution and is ignored.
      *
      * @param data The data received from the MicroPython REPL.
      * @return `true` if the silent execution has completed, `false` otherwise.
      */
     fun isSilentExecutionDone(data: String): Boolean {
-        return data.contains(SILENT_EXECUTION_END)
+        val start = data.indexOf(SILENT_EXECUTION_START)
+        if (start == -1) return false
+        val outputEnd = data.indexOf(SILENT_EXECUTION_END, start)
+        return outputEnd > -1 && data.indexOf(SILENT_EXECUTION_END, outputEnd + 1) > -1
     }
 
     /**
@@ -230,7 +250,7 @@ object CommandsManager {
      */
     fun trimSilentResult(data: String): String {
         val i1 = data.indexOf(SILENT_EXECUTION_START)
-        val i2 = data.indexOf(SILENT_EXECUTION_END)
+        val i2 = data.indexOf(SILENT_EXECUTION_END, maxOf(i1, 0))
         return if (i1 > -1 && i2 > -1 && i2 > i1) {
             data.substring(i1 + SILENT_EXECUTION_START.length, i2).trim()
         } else data
