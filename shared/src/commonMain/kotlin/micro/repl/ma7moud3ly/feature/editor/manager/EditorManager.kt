@@ -12,6 +12,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.ma7moud3ly.nemo.managers.FormatManager
 import io.ma7moud3ly.nemo.model.CodeState
 import io.ma7moud3ly.nemo.model.EditorSettings
 import io.ma7moud3ly.nemo.model.EditorTheme
@@ -110,6 +111,9 @@ class EditorManager(
      * Whether the save button is available.
      */
     val canSave: Boolean get() = boardManager.isConnected || isLocal
+
+    /** Whether the format button is available: for Python and unnamed scripts. */
+    val canFormat: Boolean get() = isPython || script.exists.not()
 
     /** Whether there are edits that haven't been written back yet. */
     val isDirty: Boolean get() = session.isDirty
@@ -242,6 +246,11 @@ class EditorManager(
 
     fun redo() {
         codeState.redo()
+    }
+
+    /** Formats the whole script as Python. It can be undone. */
+    fun format() {
+        FormatManager(codeState, settings).format()
     }
 
     fun toggleLines() {

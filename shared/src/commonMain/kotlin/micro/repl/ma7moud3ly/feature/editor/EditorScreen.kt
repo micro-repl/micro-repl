@@ -74,6 +74,7 @@ fun EditorScreen(
                 is EditorEvent.Clear -> editorManager.clear()
                 is EditorEvent.Redo -> editorManager.redo()
                 is EditorEvent.Undo -> editorManager.undo()
+                is EditorEvent.Format -> editorManager.format()
                 is EditorEvent.ZoomIn -> editorManager.zoomIn()
                 is EditorEvent.ZoomOut -> editorManager.zoomOut()
                 is EditorEvent.ShowThemeDialog -> openThemePicker()

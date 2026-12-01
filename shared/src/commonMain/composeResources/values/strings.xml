@@ -67,6 +67,7 @@
     <string name="editor_run_on_device">Run on Device</string>
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
+    <string name="editor_format">Format code</string>
     <string name="editor_zoom_in">Larger text</string>
     <string name="editor_zoom_out">Smaller text</string>
     <string name="editor_lines">Line numbers</string>

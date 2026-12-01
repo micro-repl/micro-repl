@@ -21,6 +21,7 @@ import micro.repl.ma7moud3ly.platform.LocalPlatform
 import micro.repl.ma7moud3ly.platform.isMobile
 import micro.repl.ma7moud3ly.shared.resources.Res
 import micro.repl.ma7moud3ly.shared.resources.circuit_python
+import micro.repl.ma7moud3ly.shared.resources.editor_format
 import micro.repl.ma7moud3ly.shared.resources.editor_lines
 import micro.repl.ma7moud3ly.shared.resources.editor_new
 import micro.repl.ma7moud3ly.shared.resources.editor_open
@@ -35,6 +36,7 @@ import micro.repl.ma7moud3ly.shared.resources.home_theme
 import micro.repl.ma7moud3ly.shared.resources.ic_add
 import micro.repl.ma7moud3ly.shared.resources.ic_description
 import micro.repl.ma7moud3ly.shared.resources.ic_folder_open
+import micro.repl.ma7moud3ly.shared.resources.ic_format
 import micro.repl.ma7moud3ly.shared.resources.ic_line_numbers
 import micro.repl.ma7moud3ly.shared.resources.ic_palette
 import micro.repl.ma7moud3ly.shared.resources.ic_redo
@@ -92,7 +94,7 @@ internal fun EditorToolbar(
 }
 
 /**
- * Run, the file actions, undo and redo and the text size inline, then save as,
+ * Run, the file actions, undo, redo, format and the text size inline, then save as,
  * line numbers and the theme under "more". The file actions show their labels when
  * [showLabels] is set.
  */
@@ -152,6 +154,11 @@ private fun WideActions(
                 label = Res.string.editor_redo,
                 enabled = editorManager.canRedo,
                 onClick = { uiEvents(EditorEvent.Redo) }
+            )
+            if (editorManager.canFormat) ToolbarButton(
+                icon = Res.drawable.ic_format,
+                label = Res.string.editor_format,
+                onClick = { uiEvents(EditorEvent.Format) }
             )
         }
         ToolbarDivider()
@@ -262,6 +269,14 @@ private fun CompactActions(
                 }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (editorManager.canFormat) ToolbarMenuItem(
+                icon = Res.drawable.ic_format,
+                label = Res.string.editor_format,
+                onClick = {
+                    dismiss()
+                    uiEvents(EditorEvent.Format)
+                }
+            )
             ToolbarMenuItem(
                 icon = Res.drawable.ic_text_increase,
                 label = Res.string.editor_zoom_in,
