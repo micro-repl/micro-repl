@@ -15,9 +15,6 @@ import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.readBytes
 import kotlinx.coroutines.launch
 
-/** What the picker offers: scripts and the archives they arrive in. */
-private val acceptedFiles = setOf("py", "txt", "json")
-
 /**
  * Opens the platform's file picker and hands back what was chosen.
  *
@@ -28,7 +25,8 @@ private val acceptedFiles = setOf("py", "txt", "json")
 fun rememberFilesPicker(onPicked: (String, ByteArray) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val launcher = rememberFilePickerLauncher(
-        type = FileKitType.File(acceptedFiles)
+        // any file: compiled .mpy modules, data and assets go to the board too
+        type = FileKitType.File()
     ) { file ->
         // reading suspends, so it runs on the screen's scope rather than here
         if (file != null) scope.launch { onPicked(file.name, file.readBytes()) }

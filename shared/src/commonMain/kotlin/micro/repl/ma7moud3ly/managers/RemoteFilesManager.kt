@@ -18,7 +18,15 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.coroutines.withTimeoutOrNull
 import micro.repl.ma7moud3ly.model.MicroFile
+import micro.repl.ma7moud3ly.model.RemoteFileInfo
+import micro.repl.ma7moud3ly.model.UploadResult
+import micro.repl.ma7moud3ly.model.UploadRetry
+import micro.repl.ma7moud3ly.util.Crc32
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import micro.repl.ma7moud3ly.platform.AppDispatchers
 import micro.repl.ma7moud3ly.platform.AppLog
 import org.koin.core.annotation.Single
@@ -51,14 +59,26 @@ class RemoteFilesManager(
     companion object {
         private const val TAG = "RemoteFilesManager"
 
-        /** The size of bytes [writeBinary] sends to the board in one write. */
-        private const val CHUNK_SIZE = 8 * 1024
+        /**
+         * The bytes [upload] sends in one command. Small enough for the board to hold
+         * the command and its base64 text in RAM at once.
+         */
+        internal const val CHUNK_SIZE = 2 * 1024
 
-        /** The number of characters [write] sends to the board in one write. */
-        private const val TEXT_CHUNK_SIZE = 2 * 1024
+        /** How often a chunk, or the whole file, is sent again before [upload] gives up. */
+        const val MAX_RETRIES = 3
+
+        /** How long one chunk may take before it counts as lost. */
+        private val CHUNK_TIMEOUT = 15.seconds
+
+        /** How long the board may take to read a whole file back for its CRC. */
+        private val VERIFY_TIMEOUT = 120.seconds
+
+        /** `# <numbers…>`, the line the upload commands answer with. */
+        private val REPORT = Regex("""#((?:\s+-?\d+)+)""")
     }
 
-    /** Keeps the chunks of one [write] from mixing with another's. */
+    /** Keeps the chunks of one upload from mixing with another's. */
     private val writeMutex = Mutex()
 
 
@@ -141,68 +161,214 @@ class RemoteFilesManager(
     }
 
     /**
-     * Writes content to a file, a chunk at a time.
-     *
-     * The chunks go to a temporary file next to [path], which replaces it once complete.
+     * Writes text to a file as UTF-8, checked like any other [upload].
      *
      * @param path The path to the file to write to.
      * @param content The content to write to the file.
-     * @return false if the board failed, such as by running out of memory or space.
+     * @param onRetry Told about every chunk or file that has to be sent again.
+     * @return false if the file could not be written and checked.
      */
-    suspend fun write(path: String, content: String): Boolean = writeMutex.withLock {
-        val temp = "$path.tmp"
-        // the first chunk creates the file, the rest are appended
-        var offset = 0
-        do {
-            val end = chunkEnd(content, offset)
-            val code = CommandsManager.writeFile(
-                temp, content.substring(offset, end), append = offset > 0
-            )
-            if (succeeds(code).not()) return@withLock false
-            offset = end
-        } while (offset < content.length)
-        succeeds(CommandsManager.replaceFile(src = temp, dst = path))
+    suspend fun write(
+        path: String,
+        content: String,
+        onRetry: (UploadRetry) -> Unit = {}
+    ): Boolean = upload(path, content.encodeToByteArray(), onRetry) !is UploadResult.Failed
+
+    /**
+     * Writes binary content to a file, checked like any other [upload].
+     *
+     * @param path The path to the file to write to.
+     * @param bytes The bytes to write to the file.
+     * @param onRetry Told about every chunk or file that has to be sent again.
+     */
+    suspend fun writeBinary(
+        path: String,
+        bytes: ByteArray,
+        onRetry: (UploadRetry) -> Unit = {}
+    ): UploadResult = upload(path, bytes, onRetry)
+
+    /**
+     * Uploads [bytes] to [path] and makes sure they arrived whole.
+     *
+     * 1. The bytes go, in chunks of [CHUNK_SIZE], to `<path>.tmp`. The board answers
+     *    each chunk with its offset, length and CRC-32; a chunk that doesn't match is
+     *    sent again, up to [MAX_RETRIES] times.
+     * 2. The board then reads the whole temporary file back. Only if its size and CRC
+     *    match is it moved over [path], so a failed upload never leaves a broken file
+     *    behind. Otherwise the whole file is sent again, up to [MAX_RETRIES] times.
+     *
+     * A board without `binascii.crc32` can only be checked for sizes; that upload ends
+     * [UploadResult.SizeOnly].
+     */
+    suspend fun upload(
+        path: String,
+        bytes: ByteArray,
+        onRetry: (UploadRetry) -> Unit = {}
+    ): UploadResult = writeMutex.withLock {
+        withContext(dispatchers.io) {
+            AppLog.v(TAG, "upload: $path, ${bytes.size} bytes")
+            val temp = "$path.tmp"
+            val expected = Crc32.of(bytes)
+            var reason = "unknown"
+            for (attempt in 0..MAX_RETRIES) {
+                if (attempt > 0) {
+                    AppLog.w(TAG, "upload: $path again ($attempt/$MAX_RETRIES): $reason")
+                    onRetry(UploadRetry.File(attempt, reason))
+                }
+                val crcKnown = sendChunks(temp, bytes, onRetry)
+                if (crcKnown == null) {
+                    reason = "a chunk failed ${MAX_RETRIES + 1} times"
+                    continue
+                }
+                val info = fileInfo(temp, VERIFY_TIMEOUT)
+                reason = when {
+                    info == null -> "the board did not report the file"
+                    info.size != bytes.size.toLong() -> "size ${info.size} instead of ${bytes.size}"
+                    info.crc != null && info.crc != expected -> "CRC mismatch"
+                    else -> {
+                        if (succeeds(CommandsManager.replaceFile(src = temp, dst = path)).not()) {
+                            "the board could not rename the file"
+                        } else {
+                            AppLog.i(TAG, "upload: $path verified")
+                            return@withContext if (crcKnown && info.crc != null) UploadResult.Verified
+                            else UploadResult.SizeOnly
+                        }
+                    }
+                }
+            }
+            AppLog.e(TAG, "upload: $path failed: $reason")
+            silently(CommandsManager.removeQuietly(temp), CHUNK_TIMEOUT)
+            UploadResult.Failed(reason)
+        }
     }
 
     /**
-     * Where the chunk of [text] starting at [start] ends: after the last line that fits
-     * in [TEXT_CHUNK_SIZE]. A longer line is cut, but never after a quote, a backslash,
-     * half a line ending or half a surrogate pair.
+     * Sends [bytes] to [path] chunk by chunk, each checked and retried.
+     *
+     * @return null if a chunk failed every time, else whether the board could
+     * report CRCs.
      */
-    private fun chunkEnd(text: String, start: Int): Int {
-        val limit = start + TEXT_CHUNK_SIZE
-        if (limit >= text.length) return text.length
-        val lineEnd = text.lastIndexOf('\n', limit - 1)
-        if (lineEnd >= start) return lineEnd + 1
-        var end = limit
-        while (end < text.length && (text[end - 1] in "'\\\r" || text[end - 1].isHighSurrogate())) end++
-        return end
+    private suspend fun sendChunks(
+        path: String,
+        bytes: ByteArray,
+        onRetry: (UploadRetry) -> Unit
+    ): Boolean? {
+        val total = maxOf(1, (bytes.size + CHUNK_SIZE - 1) / CHUNK_SIZE)
+        var crcKnown = true
+        for (index in 0 until total) {
+            val offset = index * CHUNK_SIZE
+            val end = minOf(offset + CHUNK_SIZE, bytes.size)
+            val code = CommandsManager.writeChunk(
+                path, offset, Base64.encode(bytes, offset, end)
+            )
+            val expected = Crc32.of(bytes, offset, end)
+            var done = false
+            for (attempt in 0..MAX_RETRIES) {
+                if (attempt > 0) onRetry(UploadRetry.Chunk(index + 1, total, attempt))
+                val report = report(silently(code, CHUNK_TIMEOUT))
+                val ok = report != null && report.size == 3 &&
+                        report[0] == offset.toLong() &&
+                        report[1] == (end - offset).toLong() &&
+                        (report[2] == -1L || report[2] == expected)
+                if (ok) {
+                    if (report?.getOrNull(2) == -1L) crcKnown = false
+                    done = true
+                    break
+                }
+                AppLog.w(TAG, "chunk ${index + 1}/$total failed: $report")
+            }
+            if (!done) return null
+        }
+        return crcKnown
+    }
+
+    /**
+     * Reads a file of any kind, text or binary, and checks it against the size and
+     * CRC-32 the board reports. A copy that doesn't match is read again, up to
+     * [MAX_RETRIES] times.
+     *
+     * @param onRetry Told every time the file has to be read again.
+     * @return the bytes, or null if no copy matched.
+     */
+    suspend fun readBinary(
+        path: String,
+        onRetry: (UploadRetry) -> Unit = {}
+    ): ByteArray? = writeMutex.withLock {
+        withContext(dispatchers.io) {
+            var reason = "unknown"
+            for (attempt in 0..MAX_RETRIES) {
+                if (attempt > 0) {
+                    AppLog.w(TAG, "readBinary: $path again ($attempt/$MAX_RETRIES): $reason")
+                    onRetry(UploadRetry.File(attempt, reason))
+                }
+                val info = fileInfo(path, VERIFY_TIMEOUT)
+                if (info == null) {
+                    reason = "the board did not report the file"
+                    continue
+                }
+                val text = silently(CommandsManager.readBinary(path), VERIFY_TIMEOUT)
+                val bytes = text?.let {
+                    try {
+                        Base64.decode(it.filterNot(Char::isWhitespace))
+                    } catch (e: IllegalArgumentException) {
+                        null
+                    }
+                }
+                reason = when {
+                    bytes == null -> "the board sent no readable copy"
+                    bytes.size.toLong() != info.size -> "size ${bytes.size} instead of ${info.size}"
+                    info.crc != null && Crc32.of(bytes) != info.crc -> "CRC mismatch"
+                    else -> return@withContext bytes
+                }
+            }
+            AppLog.e(TAG, "readBinary: $path failed: $reason")
+            null
+        }
+    }
+
+    /**
+     * Size, CRC-32 and time of the last change of the file at [path], worked out on
+     * the board, or null if it couldn't.
+     */
+    suspend fun info(path: String): RemoteFileInfo? = withContext(dispatchers.io) {
+        fileInfo(path, VERIFY_TIMEOUT)
+    }
+
+    private suspend fun fileInfo(path: String, timeout: Duration): RemoteFileInfo? {
+        val result = silently(CommandsManager.fileInfo(path), timeout) ?: return null
+        val match = Regex("""#\s+(\d+)\s+(-?\d+)\s+(\S+ \S+)""").find(result) ?: return null
+        val (size, crc, time) = match.destructured
+        return RemoteFileInfo(
+            size = size.toLong(),
+            crc = crc.toLong().takeIf { it >= 0 },
+            modified = time
+        )
+    }
+
+    /** The numbers of the `# …` line in [result], or null when there is none. */
+    private fun report(result: String?): List<Long>? {
+        val match = REPORT.find(result ?: return null) ?: return null
+        return match.groupValues[1].trim().split(Regex("\\s+")).map { it.toLong() }
+    }
+
+    /**
+     * Runs [code] silently, or gives up after [timeout] and interrupts the board, so a
+     * lost answer can't hang the upload.
+     */
+    private suspend fun silently(code: String, timeout: Duration): String? {
+        val result = withTimeoutOrNull(timeout) { replManager.writeInSilentMode(code) }
+        if (result == null) {
+            AppLog.w(TAG, "no answer within $timeout")
+            replManager.writeCommand(CommandsManager.TERMINATE)
+        }
+        return result
     }
 
     /** Runs [code], which prints a number on success; a board that fails prints none. */
     private suspend fun succeeds(code: String): Boolean {
-        val result = replManager.writeInSilentMode(code)
+        val result = silently(code, CHUNK_TIMEOUT) ?: return false
         AppLog.i(TAG, "result $result")
         return result.trim().toIntOrNull() != null
-    }
-
-    /**
-     * Writes binary content to a file.
-     *
-     * @param path The path to the file to write to.
-     * @param bytes The bytes to write to the file.
-     */
-    suspend fun writeBinary(path: String, bytes: ByteArray) = withContext(dispatchers.io) {
-        AppLog.v(TAG, "writeBinary-to: $path")
-        // the first chunk creates the file, the rest are appended
-        var offset = 0
-        do {
-            val chunk = bytes.copyOfRange(offset, minOf(offset + CHUNK_SIZE, bytes.size))
-            val code = CommandsManager.writeBinaryFile(path, chunk, append = offset > 0)
-            val result = replManager.writeInSilentMode(code)
-            AppLog.i(TAG, "result $result")
-            offset += CHUNK_SIZE
-        } while (offset < bytes.size)
     }
 
     /** Publishes the listing in [json] to [files], keeping the current one if it can't be read. */

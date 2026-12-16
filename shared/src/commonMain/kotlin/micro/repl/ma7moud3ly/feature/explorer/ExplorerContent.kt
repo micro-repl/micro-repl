@@ -44,6 +44,8 @@ import micro.repl.ma7moud3ly.shared.resources.explorer_delete
 import micro.repl.ma7moud3ly.shared.resources.explorer_edit
 import micro.repl.ma7moud3ly.shared.resources.explorer_file_import
 import micro.repl.ma7moud3ly.shared.resources.explorer_file_new
+import micro.repl.ma7moud3ly.shared.resources.explorer_info
+import micro.repl.ma7moud3ly.shared.resources.explorer_export
 import micro.repl.ma7moud3ly.shared.resources.explorer_new_folder
 import micro.repl.ma7moud3ly.shared.resources.explorer_open
 import micro.repl.ma7moud3ly.shared.resources.explorer_refresh
@@ -54,12 +56,14 @@ import micro.repl.ma7moud3ly.shared.resources.folder
 import micro.repl.ma7moud3ly.shared.resources.ic_code
 import micro.repl.ma7moud3ly.shared.resources.ic_create_new_folder
 import micro.repl.ma7moud3ly.shared.resources.ic_delete
+import micro.repl.ma7moud3ly.shared.resources.ic_description
 import micro.repl.ma7moud3ly.shared.resources.ic_edit
 import micro.repl.ma7moud3ly.shared.resources.ic_folder_open
 import micro.repl.ma7moud3ly.shared.resources.ic_note_add
 import micro.repl.ma7moud3ly.shared.resources.ic_play_arrow
 import micro.repl.ma7moud3ly.shared.resources.ic_refresh
 import micro.repl.ma7moud3ly.shared.resources.ic_upload
+import micro.repl.ma7moud3ly.shared.resources.share
 import micro.repl.ma7moud3ly.ui.components.MyScreen
 import micro.repl.ma7moud3ly.ui.components.ProgressView
 import micro.repl.ma7moud3ly.ui.components.ToolbarDropdown
@@ -319,6 +323,16 @@ private fun FileMenu(
             label = Res.string.explorer_open,
             iconTint = status.warn,
             onClick = { run(ExplorerEvents.OpenFolder(microFile)) }
+        )
+        if (microFile.isFile) ToolbarMenuItem(
+            icon = Res.drawable.share,
+            label = Res.string.explorer_export,
+            onClick = { run(ExplorerEvents.Export(microFile)) }
+        )
+        if (microFile.isFile) ToolbarMenuItem(
+            icon = Res.drawable.ic_description,
+            label = Res.string.explorer_info,
+            onClick = { run(ExplorerEvents.Info(microFile)) }
         )
         ToolbarMenuItem(
             icon = Res.drawable.ic_edit,

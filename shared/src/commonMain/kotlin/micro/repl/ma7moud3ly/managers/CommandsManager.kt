@@ -149,19 +149,103 @@ object CommandsManager {
     }
 
     /**
-     * Generates a MicroPython command to write binary content to a file.
+     * Generates a MicroPython command that writes one chunk of an upload at [offset]
+     * and reports what it wrote, so the app can check it.
+     *
+     * The chunk travels as base64, about a third larger than the bytes, instead of a
+     * Python list of numbers, about four times larger. The board prints
+     * `# <offset> <bytes written> <crc32>`; the CRC is -1 on a board without
+     * `binascii.crc32`.
      *
      * @param path The path of the file to write to.
-     * @param byteArray The bytes to write to the file.
-     * @param append Whether to add the bytes to the end of the file instead of replacing it.
+     * @param offset Where in the file the chunk goes. 0 creates the file, anything
+     * else overwrites in place, so a chunk can be sent again after a failure.
+     * @param base64 The chunk, base64 encoded.
      * @return The MicroPython command string.
      */
-    fun writeBinaryFile(path: String, byteArray: ByteArray, append: Boolean = false): String {
-        val content = byteArray.toPythonBytes()
-        val mode = if (append) "ab" else "wb"
-        return "b = bytes($content)\r\nf = open('$path','$mode');" +
-                "a = f.write(b);f.close();print(a)"
+    fun writeChunk(path: String, offset: Int, base64: String): String {
+        val mode = if (offset == 0) "wb" else "r+b"
+        return """
+        import binascii as a
+        d = a.a2b_base64('$base64')
+        f = open(${path.py}, '$mode')
+        f.seek($offset)
+        n = f.write(d)
+        f.close()
+        c = getattr(a, 'crc32', None)
+        print('#', $offset, n, c(d) if c else -1)
+    """.trimIndent()
     }
+
+    /**
+     * Generates a MicroPython command that prints the size, the CRC-32 and the time of
+     * the last change of a file: `# <size> <crc32> <yyyy-mm-dd hh:mm:ss>`.
+     *
+     * The filesystem keeps the size and the time but no checksum, so the board
+     * reads the file once to work the CRC out, a kilobyte at a time. The CRC is -1 on a
+     * board without `binascii.crc32`. The time is only right when the board's clock
+     * was set.
+     *
+     * @param path The path of the file.
+     * @return The MicroPython command string.
+     */
+    fun fileInfo(path: String): String {
+        return """
+        import os, time, binascii as a
+        c = getattr(a, 'crc32', None)
+        s = 0 if c else -1
+        if c:
+            with open(${path.py}, 'rb') as f:
+                while True:
+                    b = f.read(1024)
+                    if not b:
+                        break
+                    s = c(b, s)
+        st = os.stat(${path.py})
+        t = time.localtime(st[8])
+        print('#', st[6], s, '%04d-%02d-%02d %02d:%02d:%02d' % t[:6])
+    """.trimIndent()
+    }
+
+    /**
+     * Generates a MicroPython command that prints a file as base64, one line per
+     * 768 bytes, so binary files such as `.mpy` survive the text-only REPL.
+     *
+     * @param path The path of the file to read.
+     * @return The MicroPython command string.
+     */
+    fun readBinary(path: String): String {
+        return """
+        import binascii as a
+        with open(${path.py}, 'rb') as f:
+            while True:
+                b = f.read(768)
+                if not b:
+                    break
+                print(a.b2a_base64(b).decode().strip())
+    """.trimIndent()
+    }
+
+    /**
+     * Generates a MicroPython command to remove a file, if it is there.
+     *
+     * @param path The path of the file.
+     * @return The MicroPython command string.
+     */
+    fun removeQuietly(path: String): String {
+        return """
+        import os
+        try:
+            os.remove(${path.py})
+        except OSError:
+            pass
+        print(0)
+    """.trimIndent()
+    }
+
+    /** A Python string literal for this text, safe for quotes and backslashes. */
+    private val String.py: String
+        get() = "'" + replace("\\", "\\\\").replace("'", "\\'") + "'"
 
     /**
      * Generates a MicroPython command to remove a file.
@@ -254,14 +338,5 @@ object CommandsManager {
         return if (i1 > -1 && i2 > -1 && i2 > i1) {
             data.substring(i1 + SILENT_EXECUTION_START.length, i2).trim()
         } else data
-    }
-
-    private fun ByteArray.toPythonBytes(): String {
-        return this.joinToString(
-            separator = ", ",
-            prefix = "[",
-            postfix = "]",
-            transform = { it.toInt().and(0xFF).toString() }
-        )
     }
 }

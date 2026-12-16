@@ -6,9 +6,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import micro.repl.ma7moud3ly.feature.explorer.dialog.FileCreateDialog
+import micro.repl.ma7moud3ly.feature.explorer.dialog.FileInfoDialog
 import micro.repl.ma7moud3ly.feature.explorer.dialog.ImportScriptDialog
 import micro.repl.ma7moud3ly.shared.resources.Res
+import micro.repl.ma7moud3ly.model.UploadResult
+import micro.repl.ma7moud3ly.model.UploadRetry
 import micro.repl.ma7moud3ly.shared.resources.explorer_refresh
+import micro.repl.ma7moud3ly.shared.resources.explorer_share_failed
+import micro.repl.ma7moud3ly.shared.resources.upload_failed
+import micro.repl.ma7moud3ly.shared.resources.upload_retry_chunk
+import micro.repl.ma7moud3ly.shared.resources.upload_retry_file
+import micro.repl.ma7moud3ly.shared.resources.upload_size_only
+import micro.repl.ma7moud3ly.shared.resources.upload_verified
+import micro.repl.ma7moud3ly.managers.RemoteFilesManager.Companion.MAX_RETRIES
+import micro.repl.ma7moud3ly.ui.components.asErrorMessage
 import micro.repl.ma7moud3ly.ui.components.MessageToast
 import micro.repl.ma7moud3ly.ui.components.asSuccessMessage
 import micro.repl.ma7moud3ly.ui.components.rememberMessageState
@@ -39,6 +50,7 @@ fun FilesExplorerScreen(
     val deleteDialogState = remember { viewModel.deleteDialogState }
     val createDialogState = remember { viewModel.createDialogState }
     val renameDialogState = remember { viewModel.renameDialogState }
+    val infoDialogState = remember { viewModel.infoDialogState }
 
 
     LaunchedEffect(Unit) {
@@ -50,6 +62,38 @@ fun FilesExplorerScreen(
                 is ExplorerCommand.Refreshing -> {
                     val refreshMessage = getString(Res.string.explorer_refresh)
                     messageToast.show(refreshMessage.asSuccessMessage)
+                }
+
+                is ExplorerCommand.UploadRetrying -> {
+                    val retry = when (val r = command.retry) {
+                        is UploadRetry.Chunk -> getString(
+                            Res.string.upload_retry_chunk, r.index, r.total, r.attempt, MAX_RETRIES
+                        )
+
+                        is UploadRetry.File -> getString(
+                            Res.string.upload_retry_file, r.attempt, MAX_RETRIES
+                        )
+                    }
+                    messageToast.show(retry.asErrorMessage)
+                }
+
+                is ExplorerCommand.ExportFailed -> messageToast.show(
+                    getString(Res.string.explorer_share_failed, command.name).asErrorMessage
+                )
+
+                is ExplorerCommand.UploadDone -> {
+                    val message = when (val result = command.result) {
+                        is UploadResult.Verified -> getString(Res.string.upload_verified, command.name)
+                            .asSuccessMessage
+
+                        is UploadResult.SizeOnly -> getString(Res.string.upload_size_only, command.name)
+                            .asSuccessMessage
+
+                        is UploadResult.Failed -> getString(
+                            Res.string.upload_failed, command.name, result.reason
+                        ).asErrorMessage
+                    }
+                    messageToast.show(message)
                 }
             }
         }
@@ -77,6 +121,12 @@ fun FilesExplorerScreen(
         onOk = { newName -> viewModel.confirmRename(newName) }
     )
 
+    FileInfoDialog(
+        state = infoDialogState,
+        name = { viewModel.selectedFile?.name.orEmpty() },
+        info = { viewModel.fileInfo }
+    )
+
     ImportScriptDialog(
         state = importDialogState,
         onOk = { pickFile() }
@@ -91,6 +141,7 @@ fun FilesExplorerScreen(
             when (it) {
                 is ExplorerEvents.OpenFolder -> viewModel.openFolder(it.file)
                 is ExplorerEvents.Edit -> viewModel.edit(it.file)
+                is ExplorerEvents.Info -> viewModel.onInfo(it.file)
                 is ExplorerEvents.Run -> viewModel.run(it.file)
                 is ExplorerEvents.Refresh -> viewModel.refresh()
                 is ExplorerEvents.Up -> viewModel.up()
@@ -98,7 +149,7 @@ fun FilesExplorerScreen(
                 is ExplorerEvents.Rename -> viewModel.onRename(it.file)
                 is ExplorerEvents.Remove -> viewModel.onDelete(it.file)
                 is ExplorerEvents.New -> viewModel.onCreate(it.file)
-                is ExplorerEvents.Export -> Unit
+                is ExplorerEvents.Export -> viewModel.export(it.file)
             }
         }
     )

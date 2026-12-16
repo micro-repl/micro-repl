@@ -95,6 +95,19 @@
     <string name="explorer_refresh">Refresh</string>
     <string name="explorer_rename_label">Rename %1$s</string>
     <string name="explorer_import_msg">Do you want to import a script from your device ?</string>
+    <string name="explorer_info">Info</string>
+    <string name="explorer_export">Share / Save as…</string>
+    <string name="explorer_share_failed">Couldn&#8217;t share %1$s</string>
+    <string name="explorer_info_size">Size: %1$s bytes</string>
+    <string name="explorer_info_changed">Changed: %1$s</string>
+    <string name="explorer_info_crc">CRC32: %1$s</string>
+    <string name="explorer_info_no_crc">not available on this board</string>
+    <string name="explorer_info_failed">The board couldn&#8217;t report this file.</string>
+    <string name="upload_retry_chunk">Chunk %1$d/%2$d damaged, sending again (%3$d/%4$d)</string>
+    <string name="upload_retry_file">Check failed, transferring again (%1$d/%2$d)</string>
+    <string name="upload_verified">%1$s uploaded and verified</string>
+    <string name="upload_size_only">%1$s uploaded, size checked (no CRC32 on this board)</string>
+    <string name="upload_failed">Upload of %1$s failed: %2$s</string>
 
     <string name="terminal_run">Run</string>
     <string name="terminal_terminate">Terminate</string>

@@ -37,6 +37,17 @@ history, soft reset the board, or stop a script that's stuck in a loop.
 **Explorer**: browse the board's storage. Create, rename, delete and run files,
 or import them from your device.
 
+**Checked uploads**: imported files and scripts saved from the editor are sent
+in 2 KB chunks, each confirmed by the board with its CRC32 and sent again up to
+3 times if it arrives damaged. The file is written next to the target first and
+only replaces it once size and CRC32 of the whole file match; otherwise it is
+uploaded again, up to 3 times. **Info** in a file's menu shows its size, time of
+the last change and CRC32, worked out on the board.
+Any kind of file can be imported, including compiled `.mpy` modules. **Share /
+Save as…** reads a file back from the board, checked the same way, and hands it
+to the share sheet on Android, a save dialog on the desktop or a download in the
+browser.
+
 **Editor**: syntax highlighting, undo and redo, and keyboard shortcuts on
 desktop. Run a script on the board in one tap, and save it to the board or to
 any folder on your device.
